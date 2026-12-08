@@ -11,7 +11,7 @@
 
 | 役割 | サービス |
 |---|---|
-| 画面 | GitHub Pages（`main` に push すると自動で公開） |
+| 画面 | Firebase Hosting（https://kokyaku-kanri-3c452.web.app/ 。`main` に push すると自動で公開） |
 | データ保存・同期 | Firebase Firestore |
 | ログイン | Firebase Authentication（メール / パスワード） |
 
@@ -23,7 +23,8 @@
 | `firebase-config.js` | Firebase の接続設定 |
 | `firestore.rules` | データベースのアクセスルール（Firebase コンソールに貼り付けて使う）。閲覧専用の人は書き込み不可 |
 | `manifest.webmanifest`, `icons/` | スマホのホーム画面に追加したときの名前とアイコン |
-| `.github/workflows/pages.yml` | GitHub Pages への自動公開 |
+| `.github/workflows/firebase-hosting.yml` | Firebase Hosting への自動公開 |
+| `moved/`, `.github/workflows/pages.yml` | 旧アドレス（GitHub Pages）の移転のお知らせ |
 
 ## ログインできる人を増やす・減らす
 

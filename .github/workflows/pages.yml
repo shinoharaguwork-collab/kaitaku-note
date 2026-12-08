@@ -1,8 +1,9 @@
-name: GitHub Pages に公開
+name: 旧アドレス（GitHub Pages）に移転のお知らせを公開
 
 on:
   push:
     branches: [main]
+    paths: [moved/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -22,14 +23,9 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
-      - name: 公開するファイルを集める
-        run: |
-          mkdir _site
-          cp index.html firebase-config.js manifest.webmanifest _site/
-          cp -r icons _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: moved
       - id: deployment
         uses: actions/deploy-pages@v4

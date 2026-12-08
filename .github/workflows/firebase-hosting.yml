@@ -1,0 +1,35 @@
+name: Firebase Hosting に公開
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-hosting
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 公開の鍵が設定されているか確認
+        id: check
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -n "$SA" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "::warning::GitHub の Secrets に FIREBASE_SERVICE_ACCOUNT がまだ登録されていないため、公開をスキップしました"; fi
+      - name: 公開するファイルを集める
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          mkdir _site
+          cp index.html firebase-config.js manifest.webmanifest _site/
+          cp -r icons _site/
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        if: steps.check.outputs.ok == 'true'
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          channelId: live
+          projectId: kokyaku-kanri-3c452
