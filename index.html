@@ -446,6 +446,16 @@ fieldset > .help { font-size: 12px; color: var(--muted) }
     <ul class="meets" id="m-list"></ul>
   </div>
 </aside>
+<div class="pop" id="bk" hidden>
+  <div class="pop-card" role="dialog" aria-modal="true" aria-labelledby="bk-title">
+    <div class="pop-h"><h2 id="bk-title">今月のバックアップがまだです</h2></div>
+    <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px">
+      <p style="margin:0">万一データが消えたときに戻せるよう、月に1回、全員分の顧客データをCSVでパソコンに保存してください。</p>
+      <p style="margin:0;font-size:12px;color:var(--muted)" id="bk-last"></p>
+      <div class="actions"><button class="btn primary" id="bk-save" type="button">今すぐCSVを保存</button><button class="btn" id="bk-later" type="button">あとで</button></div>
+    </div>
+  </div>
+</div>
 <div class="pop" id="pop" hidden>
   <div class="pop-card" role="dialog" aria-modal="true" aria-labelledby="pop-title">
     <div class="pop-h"><h2 id="pop-title"></h2><button class="btn small" id="pop-close" type="button">閉じる</button></div>
@@ -1276,7 +1286,7 @@ $('btn-csv').onclick = async () => {
   const head = ['会社名', '店名', '店舗数', '住所', '電話番号', '先方担当者', '担当営業', 'ステータス', '最終接触', '次回アクション', '予定日', '毎月のアプローチ日', '再アプローチ予定', 'メモ', 'アプローチ回数'];
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = filteredList(mine(items)).map(p => [p.company, p.gyotai, p.stores, p.address, p.phone, p.contact, p.owner, ST[p.status]?.name, lastContact(p), p.nextAction, p.nextDue, fmtDays(p.recDays), p.reDue, p.memo, (p.logs || []).length].map(q).join(','));
-  try { await downloads.save({ filename: `顧客管理_${rep || '全員'}_${TODAY}.csv`, data: '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n') }); }
+  try { await downloads.save({ filename: `kokyaku_list_${TODAY}.csv`, data: '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n') }); }
   catch (e) { if (e && e.code !== 'dismissed' && e.code !== 'declined') toast('CSVを保存できませんでした'); }
 };
 
@@ -1285,14 +1295,46 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = fals
 
 // ---------- boot ----------
 render();
-const onItems = list => { items = list; render(); if (meetId) renderMeets(); if (editing && !items.find(p => p.id === editing)) closeDrawer(); };
+// ---------- 月1回のバックアップのお知らせ ----------
+function backupCsv() {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['会社名', '店名', '店舗数', '住所', '電話番号', '先方担当者', '担当営業', 'ステータス', '契約状況', '契約開始日', '次回アクション', '予定日', '毎月のアプローチ日', '定期アプローチの内容', '再アプローチ予定', 'メモ', 'アプローチ記録', '商談メモ', '登録日'];
+  const rows = items.slice().sort((a, b) => String(a.owner || '').localeCompare(String(b.owner || ''), 'ja') || a.company.localeCompare(b.company, 'ja')).map(p => [
+    p.company, p.gyotai, p.stores, p.address, p.phone, p.contact, p.owner, ST[p.status]?.name,
+    contractInfo(p) ? CSTATE[contractInfo(p).state] : '', p.cStart, p.nextAction, p.nextDue, fmtDays(p.recDays), p.recNote, p.reDue, p.memo,
+    (p.logs || []).map(l => `${l.d} ${l.how || ''} ${resLabel(l.result)}${l.text ? '：' + l.text : ''}`).join('\n'),
+    (p.meetings || []).map(m => `${m.d}${m.who ? '（' + m.who + '）' : ''} ${m.text}`).join('\n'),
+    (p.createdAt || '').slice(0, 10),
+  ].map(q).join(','));
+  return '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n');
+}
+let bkChecked = false;
+function checkBackup() {
+  if (bkChecked || !store || !canWrite || !items.length) return;
+  bkChecked = true;
+  try { if (sessionStorage.getItem('kn_bk_later') === MONTH) return; } catch (e) {}
+  const last = settings.lastBackup || {};
+  if ((last.d || '').startsWith(MONTH)) return;
+  $('bk-last').textContent = last.d ? `前回のバックアップ：${md(last.d)}${last.by ? '（' + last.by + '）' : ''}` : 'まだ一度もバックアップしていません。';
+  $('bk').hidden = false;
+}
+$('bk-save').onclick = async () => {
+  try { await downloads.save({ filename: `kokyaku_backup_${TODAY}.csv`, data: backupCsv() }); }
+  catch (e) { toast('CSVを保存できませんでした'); return; }
+  $('bk').hidden = true;
+  const next = { ...settings, lastBackup: { d: TODAY, by: currentEmail } };
+  if (await write(() => store.saveSettings(next))) { settings = next; toast('バックアップを保存しました。パソコンの「ダウンロード」フォルダにあります'); }
+};
+$('bk-later').onclick = () => { $('bk').hidden = true; try { sessionStorage.setItem('kn_bk_later', MONTH); } catch (e) {} };
+
+const onItems = list => { items = list; render(); if (!bkChecked) setTimeout(checkBackup, 1500); if (meetId) renderMeets(); if (editing && !items.find(p => p.id === editing)) closeDrawer(); };
 let currentEmail = '';
 function applyRole() {
   const viewers = (settings.viewers || []).map(x => String(x).toLowerCase());
   const nw = !(currentEmail && viewers.includes(currentEmail.toLowerCase()));
   if (nw !== canWrite) { canWrite = nw; gate(); }
 }
-const onSettings = s => { settings = { ...settings, ...s }; applyRole(); render(); };
+const onSettings = s => { settings = { ...settings, ...s }; applyRole(); render(); if ((settings.lastBackup?.d || '').startsWith(MONTH) || !canWrite) $('bk').hidden = true; };
 const cfg = window.FIREBASE_CONFIG || {};
 if (!cfg.apiKey || /ここ/.test(cfg.apiKey)) {
   $('login-msg').textContent = 'まだ Firebase の接続設定が入っていません。firebase-config.js に設定を書き込むと使えるようになります。';
@@ -1321,7 +1363,7 @@ if (!cfg.apiKey || /ここ/.test(cfg.apiKey)) {
       if (!store) { store = firestoreAdapter(db); canWrite = true; gate(); store.subscribe(onItems, onSettings); }
     } else {
       if (store) { store.stop(); store = null; items = []; settings = { reps: DEFAULT_REPS, targets: {} }; closeDrawer(); render(); }
-      currentEmail = ''; canWrite = true; gate();
+      currentEmail = ''; canWrite = true; gate(); bkChecked = false; $('bk').hidden = true;
       $('who').textContent = ''; $('btn-logout').hidden = true; $('login').hidden = false;
       setStatus('', 'ログインしていません');
     }
