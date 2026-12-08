@@ -284,6 +284,9 @@ fieldset > .help { font-size: 12px; color: var(--muted) }
     <div class="field"><label for="i-viewers">閲覧専用でログインする人のメールアドレス（カンマ区切り）</label><input id="i-viewers" type="text" inputmode="email" placeholder="例：shacho@example.com"><span class="help">ここに入れた人は、ログインしても見るだけになります（追加・編集・削除・記録はできません）。ログインできるようにするには、別途 Firebase の Authentication でアカウントを作ってください。</span></div>
     <div class="table-wrap"><table class="compact"><thead><tr><th>担当</th><th class="r">アプローチ（社）</th><th class="r">アポ獲得（社）</th><th class="r">成約（社）</th></tr></thead><tbody id="tgt-body"></tbody></table></div>
     <div class="actions"><button class="btn primary" id="btn-save-settings" type="button">保存</button><button class="btn" id="btn-close-settings" type="button">閉じる</button></div>
+    <h3>バックアップ</h3>
+    <p class="help" style="margin:0;font-size:12px;color:var(--muted)">全員分の顧客データ（アプローチ記録・商談メモを含む）をCSVで保存します。月1回はお知らせが出ますが、大事な入力をしたあとはいつでも保存できます。もとに戻すときは、顧客一覧の「一括取り込み・復元」でこのCSVを選びます。</p>
+    <div class="actions"><button class="btn" id="btn-backup-now" type="button">今すぐバックアップ（CSV）</button><span class="help" style="font-size:12px;color:var(--muted)" id="bk-info"></span></div>
   </section>
 
   <div class="reps"><span class="lbl">営業担当</span><div class="seg" id="rep-seg" role="group" aria-label="営業担当で絞り込み"></div></div>
@@ -340,10 +343,11 @@ fieldset > .help { font-size: 12px; color: var(--muted) }
       </div>
     </div>
     <section class="import" id="import" hidden>
-      <h3>見込み客リストの一括取り込み</h3>
+      <h3>一括取り込み・バックアップからの復元</h3>
       <p>Excel（.xlsx）またはCSVを選んでください。1行目の見出しから「会社名・店名・店舗数・住所・電話・担当・メモ」を自動で読み取ります。すでに登録済みの会社（電話番号か会社名が一致）は取り込みません。</p>
-      <div class="inline"><input type="file" id="imp-file" accept=".xlsx,.xls,.csv,.txt"><label for="imp-owner" class="flabel">担当が空欄の行は</label><select id="imp-owner"></select></div>
-      <div class="inline"><label for="imp-kind" class="flabel">取り込むお客様は</label><select id="imp-kind"><option value="new">見込み客（ステータス「未接触」）</option><option value="existing">既存のお客様（ステータス「既存」・新規の数に入れない）</option></select></div>
+      <div class="inline"><input type="file" id="imp-file" accept=".xlsx,.xls,.csv,.txt"><span id="imp-owner-wrap" class="inline"><label for="imp-owner" class="flabel">担当が空欄の行は</label><select id="imp-owner"></select></span></div>
+      <div class="inline" id="imp-mode-row" hidden><label for="imp-mode" class="flabel">すでに登録されている会社は</label><select id="imp-mode"><option value="merge">消えたアプローチ記録・商談メモだけ足し戻す（おすすめ）</option><option value="overwrite">バックアップの内容で丸ごと置き換える</option><option value="skip">何もしない</option></select></div>
+      <div class="inline" id="imp-kind-row"><label for="imp-kind" class="flabel">取り込むお客様は</label><select id="imp-kind"><option value="new">見込み客（ステータス「未接触」）</option><option value="existing">既存のお客様（ステータス「既存」・新規の数に入れない）</option></select></div>
       <div id="imp-result"></div>
       <div class="actions"><button class="btn primary" id="btn-import" type="button" disabled>取り込む</button><button class="btn" id="btn-import-close" type="button">閉じる</button></div>
     </section>
@@ -451,6 +455,7 @@ fieldset > .help { font-size: 12px; color: var(--muted) }
     <div class="pop-h"><h2 id="bk-title">今月のバックアップがまだです</h2></div>
     <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:14px">
       <p style="margin:0">万一データが消えたときに戻せるよう、月に1回、全員分の顧客データをCSVでパソコンに保存してください。</p>
+      <p style="margin:0;font-size:12px;color:var(--muted)">保存したCSVはExcelで中身を見ても大丈夫ですが、<b>上書き保存はしないでください</b>（復元用のデータが崩れることがあります）。USBメモリや社内の共有フォルダにも入れておくと安心です。</p>
       <p style="margin:0;font-size:12px;color:var(--muted)" id="bk-last"></p>
       <div class="actions"><button class="btn primary" id="bk-save" type="button">今すぐCSVを保存</button><button class="btn" id="bk-later" type="button">あとで</button></div>
     </div>
@@ -1141,6 +1146,7 @@ const ALIAS = {
   memo: ['メモ', '備考', 'コメント', '特記事項'],
   contact: ['先方担当者', '担当者名', '氏名', '窓口'],
 };
+let readWasSjis = false;
 function readTable(file) {
   return new Promise((res, rej) => {
     const fr = new FileReader();
@@ -1153,7 +1159,8 @@ function readTable(file) {
           if (isCsv) {
             const buf = new Uint8Array(fr.result);
             let text = new TextDecoder('utf-8').decode(buf);
-            if (text.includes('\ufffd')) { try { text = new TextDecoder('shift_jis').decode(buf); } catch (_) {} }
+            readWasSjis = false;
+            if (text.includes('\ufffd')) { try { text = new TextDecoder('shift_jis').decode(buf); readWasSjis = true; } catch (_) {} }
             wb = XLSX.read(text.replace(/^\ufeff/, ''), { type: 'string' });
           } else wb = XLSX.read(fr.result, { type: 'array' });
           res(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '', raw: false }));
@@ -1172,6 +1179,10 @@ $('imp-file').addEventListener('change', async e => {
   rows = rows.filter(r => r.some(c => String(c).trim()));
   if (rows.length < 2) { $('imp-result').innerHTML = '<p class="err">見出し行とデータ行が見つかりません。</p>'; return; }
   const head = rows[0].map(h => String(h).trim());
+  const rcols = head.map((h, i) => ({ h, i })).filter(x => x.h.startsWith(RESTORE_HEAD)).sort((a, b) => parseInt(a.h.slice(RESTORE_HEAD.length), 10) - parseInt(b.h.slice(RESTORE_HEAD.length), 10)).map(x => x.i);
+  restorePlan = null; $('btn-import').textContent = '取り込む';
+  $('imp-mode-row').hidden = !rcols.length; $('imp-kind-row').hidden = !!rcols.length; $('imp-owner-wrap').hidden = !!rcols.length;
+  if (rcols.length) { buildRestore(rows.slice(1), rcols); return; }
   const map = {};
   for (const [k, al] of Object.entries(ALIAS)) { const i = head.findIndex(h => al.some(a => h.toLowerCase() === a.toLowerCase())); if (i >= 0) map[k] = i; }
   if (map.company === undefined) { for (const [k, al] of Object.entries(ALIAS)) if (map[k] === undefined) { const i = head.findIndex(h => al.some(a => h.includes(a))); if (i >= 0 && !Object.values(map).includes(i)) map[k] = i; } }
@@ -1196,6 +1207,7 @@ $('imp-file').addEventListener('change', async e => {
   $('btn-import').disabled = !ok.length || !canWrite;
 });
 $('btn-import').onclick = async () => {
+  if (restorePlan) { runRestore(); return; }
   const ok = importRows.filter(o => !o.dup);
   if (!ok.length) return;
   const btn = $('btn-import'); btn.disabled = true;
@@ -1219,6 +1231,8 @@ $('btn-import-close').onclick = () => { $('import').hidden = true; };
 
 // ---------- settings ----------
 function renderSettings() {
+  const lb = settings.lastBackup || {};
+  $('bk-info').textContent = lb.d ? `前回：${md(lb.d)}${lb.by ? '（' + lb.by + '）' : ''}` : 'まだ一度もバックアップしていません';
   $('i-reps').value = reps().join(', ');
   $('i-viewers').value = (settings.viewers || []).join(', ');
   const t = settings.targets || {};
@@ -1296,18 +1310,121 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.hidden = fals
 // ---------- boot ----------
 render();
 // ---------- 月1回のバックアップのお知らせ ----------
+// バックアップ：読める列に加えて、アプリが丸ごと戻すための「復元用データ」列を付ける。
+// Excel の1セル上限（32,767文字）を超えないよう分割し、数値や数式と誤解されないよう先頭に R: を付ける。
+const RESTORE_HEAD = '復元用データ';
+const CHUNK = 30000;
+const chunksOf = str => { const cps = Array.from(str), out = []; for (let i = 0; i < cps.length; i += CHUNK) out.push('R:' + cps.slice(i, i + CHUNK).join('')); return out.length ? out : ['R:']; };
 function backupCsv() {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const head = ['会社名', '店名', '店舗数', '住所', '電話番号', '先方担当者', '担当営業', 'ステータス', '契約状況', '契約開始日', '次回アクション', '予定日', '毎月のアプローチ日', '定期アプローチの内容', '再アプローチ予定', 'メモ', 'アプローチ記録', '商談メモ', '登録日'];
-  const rows = items.slice().sort((a, b) => String(a.owner || '').localeCompare(String(b.owner || ''), 'ja') || a.company.localeCompare(b.company, 'ja')).map(p => [
+  const list = items.slice().sort((a, b) => String(a.owner || '').localeCompare(String(b.owner || ''), 'ja') || a.company.localeCompare(b.company, 'ja'));
+  const blobs = list.map(p => chunksOf(JSON.stringify({ v: 1, id: p.id, doc: clean(p) })));
+  const setBlob = chunksOf(JSON.stringify({ v: 1, settings: { reps: reps(), targets: settings.targets || {}, viewers: settings.viewers || [] } }));
+  const n = Math.max(1, setBlob.length, ...blobs.map(b => b.length));
+  const pad = arr => [...arr, ...Array(n - arr.length).fill('')];
+  const rHead = Array.from({ length: n }, (_, i) => `${RESTORE_HEAD}${i + 1}（編集しないでください）`);
+  const rows = list.map((p, i) => [
     p.company, p.gyotai, p.stores, p.address, p.phone, p.contact, p.owner, ST[p.status]?.name,
     contractInfo(p) ? CSTATE[contractInfo(p).state] : '', p.cStart, p.nextAction, p.nextDue, fmtDays(p.recDays), p.recNote, p.reDue, p.memo,
     (p.logs || []).map(l => `${l.d} ${l.how || ''} ${resLabel(l.result)}${l.text ? '：' + l.text : ''}`).join('\n'),
     (p.meetings || []).map(m => `${m.d}${m.who ? '（' + m.who + '）' : ''} ${m.text}`).join('\n'),
-    (p.createdAt || '').slice(0, 10),
+    (p.createdAt || '').slice(0, 10), ...pad(blobs[i]),
   ].map(q).join(','));
-  return '\ufeff' + [head.map(q).join(','), ...rows].join('\r\n');
+  rows.push(['【アプリの設定（復元用）】', ...Array(head.length - 1).fill(''), ...pad(setBlob)].map(q).join(','));
+  return '\ufeff' + [[...head, ...rHead].map(q).join(','), ...rows].join('\r\n');
 }
+async function saveBackup() {
+  try { await downloads.save({ filename: `kokyaku_backup_${TODAY}.csv`, data: backupCsv() }); }
+  catch (e) { toast('CSVを保存できませんでした'); return false; }
+  const next = { ...settings, lastBackup: { d: TODAY, by: currentEmail } };
+  if (canWrite && await write(() => store.saveSettings(next))) settings = next;
+  return true;
+}
+
+// ---------- バックアップからの復元 ----------
+let restorePlan = null;
+const logKey = l => [l.d, l.how, l.result, l.text].map(x => x || '').join('|');
+const meetKey = m => [m.d, m.who, m.text].map(x => x || '').join('|');
+function buildRestore(rows, rcols) {
+  const entries = [], broken = []; let setDoc = null;
+  for (const r of rows) {
+    const raw = rcols.map(i => String(r[i] ?? '')).map(c => c.startsWith('R:') ? c.slice(2) : c).join('');
+    if (!raw.trim()) continue;
+    try {
+      const o = JSON.parse(raw);
+      if (o.settings) setDoc = o.settings;
+      else if (o.doc && o.doc.company) entries.push({ id: String(o.id || ''), doc: o.doc });
+      else broken.push(String(r[0] || '（会社名なし）'));
+    } catch (e) { broken.push(String(r[0] || '（会社名なし）')); }
+  }
+  restorePlan = { entries, broken, setDoc, sjis: readWasSjis };
+  renderRestore();
+}
+function planFor(e, mode) {
+  const cur = items.find(x => x.id === e.id) || findDup(e.doc.company, e.doc.phone, null);
+  if (!cur) return { act: 'new', label: '復元する', target: e.id && /^[A-Za-z0-9_-]{1,100}$/.test(e.id) ? e.id : null };
+  if (mode === 'skip') return { act: 'none', label: '登録済み（何もしない）', cur };
+  if (mode === 'overwrite') return { act: 'overwrite', label: 'バックアップの内容で置き換える', cur };
+  const haveL = new Set((cur.logs || []).map(logKey)), haveM = new Set((cur.meetings || []).map(meetKey));
+  const addL = (e.doc.logs || []).filter(l => !haveL.has(logKey(l))), addM = (e.doc.meetings || []).filter(m => !haveM.has(meetKey(m)));
+  if (!addL.length && !addM.length) return { act: 'none', label: '変化なし（消えた記録はありません）', cur };
+  return { act: 'merge', label: `足し戻す：記録 ${addL.length}件・商談メモ ${addM.length}件`, cur, addL, addM };
+}
+function renderRestore() {
+  const P = restorePlan, mode = $('imp-mode').value;
+  P.items = P.entries.map(e => ({ e, plan: planFor(e, mode) }));
+  const todo = P.items.filter(x => x.plan.act !== 'none').length;
+  const pill = a => ({ new: 'ok', merge: 'ok', overwrite: 'today', none: 'soon' }[a]);
+  $('imp-result').innerHTML = `<p><b>バックアップのファイルです。</b>${P.items.length}社分のデータが入っています。今回 <b>${todo}</b> 社に反映します。${P.setDoc ? '営業担当・目標などの設定も入っています（今の設定が空の項目だけ戻します）。' : ''}</p>
+    ${P.sjis ? '<p class="err">このファイルはExcelなどで保存し直された可能性があります。一部の文字が「?」に置き換わっていることがあるので、取り込み後に内容を確かめてください。</p>' : ''}
+    ${P.broken.length ? `<p class="err">読み取れなかった行が ${P.broken.length} 行あります（${esc(P.broken.slice(0, 5).join('、'))}${P.broken.length > 5 ? ' ほか' : ''}）。ファイルが途中で書き換えられている可能性があります。</p>` : ''}
+    ${items.length && todo ? '<p>反映する前に、今のデータを念のため自動でバックアップ（CSV）します。</p>' : ''}
+    <div class="preview"><table class="compact"><thead><tr><th>反映内容</th><th>会社名</th><th>担当</th><th>ステータス</th><th class="r">記録</th><th class="r">商談メモ</th></tr></thead><tbody>
+    ${P.items.slice(0, 300).map(({ e, plan }) => `<tr><td><span class="pill ${pill(plan.act)}">${esc(plan.label)}</span></td><td>${esc(e.doc.company)}</td><td>${esc(e.doc.owner || '')}</td><td>${esc(ST[e.doc.status]?.name || '')}</td><td class="r num">${(e.doc.logs || []).length}</td><td class="r num">${(e.doc.meetings || []).length}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  $('btn-import').textContent = '復元する';
+  $('btn-import').disabled = !canWrite || (!todo && !P.setDoc);
+}
+$('imp-mode').addEventListener('change', () => { if (restorePlan) renderRestore(); });
+async function runRestore() {
+  const P = restorePlan; if (!P) return;
+  const btn = $('btn-import'); btn.disabled = true;
+  const work = P.items.filter(x => x.plan.act !== 'none');
+  if (items.length && work.length) {
+    btn.textContent = '今のデータをバックアップ中…';
+    try { await downloads.save({ filename: `kokyaku_before_restore_${TODAY}.csv`, data: backupCsv() }); }
+    catch (e) { toast('今のデータのバックアップを保存できなかったため、復元を中止しました'); btn.disabled = false; btn.textContent = '復元する'; return; }
+  }
+  let n = 0;
+  for (const { e, plan } of work) {
+    let id, data;
+    if (plan.act === 'new') { id = plan.target || store.newId(); data = { ...e.doc }; }
+    else if (plan.act === 'overwrite') { id = plan.cur.id; data = { ...e.doc }; }
+    else {
+      id = plan.cur.id; data = clean(plan.cur);
+      data.logs = [...(data.logs || []), ...plan.addL].sort((a, b) => (a.d || '').localeCompare(b.d || '')).slice(-300);
+      data.meetings = [...(data.meetings || []), ...plan.addM].sort((a, b) => (a.d || '').localeCompare(b.d || '')).slice(-300);
+      data.done = { ...(e.doc.done || {}), ...(data.done || {}) };
+      const st = { ...(data.stageAt || {}) }; for (const [k, d] of Object.entries(e.doc.stageAt || {})) if (!st[k] || d < st[k]) st[k] = d; data.stageAt = st;
+    }
+    data.updatedAt = new Date().toISOString();
+    if (!(await write(() => store.save(id, data)))) break;
+    n++; btn.textContent = `復元中… ${n}/${work.length}`;
+  }
+  if (P.setDoc) {
+    const s2 = { ...settings };
+    if (!(settings.reps && settings.reps.length) || $('imp-mode').value === 'overwrite') s2.reps = P.setDoc.reps;
+    if (!Object.keys(settings.targets || {}).length || $('imp-mode').value === 'overwrite') s2.targets = P.setDoc.targets || {};
+    if (!(settings.viewers || []).length || $('imp-mode').value === 'overwrite') s2.viewers = P.setDoc.viewers || [];
+    if (await write(() => store.saveSettings(s2))) settings = s2;
+  }
+  btn.textContent = '取り込む';
+  toast(`${n} 社を復元しました`);
+  $('imp-result').innerHTML = `<p>${n} 社を復元しました。</p>`;
+  restorePlan = null; $('imp-file').value = ''; $('imp-mode-row').hidden = true; $('imp-kind-row').hidden = false; $('imp-owner-wrap').hidden = false;
+}
+
 let bkChecked = false;
 function checkBackup() {
   if (bkChecked || !store || !canWrite || !items.length) return;
@@ -1319,11 +1436,10 @@ function checkBackup() {
   $('bk').hidden = false;
 }
 $('bk-save').onclick = async () => {
-  try { await downloads.save({ filename: `kokyaku_backup_${TODAY}.csv`, data: backupCsv() }); }
-  catch (e) { toast('CSVを保存できませんでした'); return; }
-  $('bk').hidden = true;
-  const next = { ...settings, lastBackup: { d: TODAY, by: currentEmail } };
-  if (await write(() => store.saveSettings(next))) { settings = next; toast('バックアップを保存しました。パソコンの「ダウンロード」フォルダにあります'); }
+  if (await saveBackup()) { $('bk').hidden = true; toast('バックアップを保存しました。パソコンの「ダウンロード」フォルダにあります'); }
+};
+$('btn-backup-now').onclick = async () => {
+  if (await saveBackup()) { toast('バックアップを保存しました。パソコンの「ダウンロード」フォルダにあります'); renderSettings(); }
 };
 $('bk-later').onclick = () => { $('bk').hidden = true; try { sessionStorage.setItem('kn_bk_later', MONTH); } catch (e) {} };
 

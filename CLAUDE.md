@@ -10,5 +10,5 @@
 - 顧客の保存は既存ドキュメントを土台に上書きする（フォームにない項目を消さない）。
 - 公開先は Firebase Hosting（https://kokyaku-kanri-3c452.web.app/、Firebase プロジェクト `kokyaku-kanri-3c452`、管理アカウントは会社用の別 Gmail）。`main` に push すると `.github/workflows/firebase-hosting.yml` が公開する（Secrets の `FIREBASE_SERVICE_ACCOUNT` が必要）。公開対象は workflow の「公開するファイルを集める」ステップに列挙したファイルのみ。新しいファイルを足したらそこにも追加する。
 - 旧プロジェクト `kaitaku-note` は Google にポリシー違反として停止された（github.io 上のログイン画面がフィッシングと誤判定されたと推測）。ログイン画面を github.io など Firebase 以外のドメインで公開しない。GitHub Pages は `moved/` の移転のお知らせだけを出す。
-- 毎月、編集できる人がログインすると、その月のバックアップ（全員分のCSV）がまだなら案内を出す（`checkBackup()`、記録は `settings/main.lastBackup`）。ダウンロードのファイル名は半角英数字にする（日本語名だと環境によって「download」になる）。
+- バックアップ（`backupCsv()`）: 読める列＋「復元用データN」列（`{v,id,doc}` のJSON、Excelの1セル上限対策で3万文字ごとに分割、先頭に `R:`）と、最終行に設定（reps/targets/viewers）。一括取り込みで復元用データ列を見つけたら復元モード（`buildRestore()`/`runRestore()`）：未登録の会社は元のIDで丸ごと復元、登録済みは「消えた記録・商談メモだけ足し戻す（既定）／丸ごと置き換え／何もしない」。反映前に今のデータを自動でバックアップする。毎月、編集できる人がログインすると、その月のバックアップがまだなら案内を出す（`checkBackup()`、記録は `settings/main.lastBackup`）。設定画面からいつでもバックアップできる。ダウンロードのファイル名は半角英数字にする（日本語名だと環境によって「download」になる）。
 - 変更後は `node --check` で module スクリプトの構文を確認し、可能なら Playwright で表示を確認する。
